@@ -417,6 +417,9 @@ func TestExecuteEntitySetGetLogsReturnsQueryPlan(t *testing.T) {
 			t.Fatalf("expected translated DSL to contain %q, got %s", want, bodyQuery)
 		}
 	}
+	// fields_mapping has no id mapping, so the ids=['svc-1'] filter must not
+	// fabricate an "id" term out of the identity fallback.
+	assertNoESIDFilter(t, body)
 	if result.Explain == nil || result.Explain.EntityCall == nil || result.Explain.EntityCall.Name != "get_logs" {
 		t.Fatalf("expected canonical get_logs in explain, got %+v", result.Explain)
 	}
