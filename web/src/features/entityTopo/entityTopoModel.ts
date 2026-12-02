@@ -84,6 +84,19 @@ export interface AttributeClusterAggregation {
 
 export type AttributeAggregationIndex = Record<string, AttributeClusterAggregation>
 
+export interface EntityTopoCatalog {
+  domains: Array<{ domain: string; count: number }>
+  types: Array<{ domain: string; entityType: string; count: number }>
+  relations: Array<{ type: string; count: number }>
+  entityCount: number
+  relationCount: number
+}
+
+export interface EntityTopoScope {
+  domains: string[]
+  entityTypes: string[]
+}
+
 export interface EntityTopoData {
   nodes: EntityTopoNode[]
   edges: EntityTopoEdge[]
@@ -91,6 +104,7 @@ export interface EntityTopoData {
   relationTypes: Array<{ type: string; count: number }>
   domains: Array<{ domain: string; count: number }>
   attributeAggregations: AttributeAggregationIndex
+  catalog?: EntityTopoCatalog
   limitInfo: {
     reached: boolean
     limit: number
@@ -229,6 +243,178 @@ export function buildEntityTopoData(
       rowCount: result.rows.length,
     },
   }
+}
+
+const domainNamePattern = /^[a-z][a-z0-9_]*$/
+const entityTypeNamePattern = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/
+
+export function entityTopoCanvasQuery(limit = ENTITY_TOPO_LIMIT) {
+  const bounded = boundedTopoLimit(limit)
+  return `.topo | graph-call cypher(\`MATCH (src)-[r]->(dest) RETURN properties(src) AS src, properties(r) AS relation, properties(dest) AS dest LIMIT ${bounded}\`) | limit ${bounded}`
+}
+
+export function entityTopoDomainCountQuery() {
+  return `.topo | graph-call cypher(\`MATCH (a) RETURN a.__domain__ AS domain, a.__entity_type__ AS type, count(*) AS c\`) | limit ${ENTITY_TOPO_LIMIT}`
+}
+
+export function entityTopoRelationCountQuery() {
+  return `.topo | graph-call cypher(\`MATCH ()-[r]->() RETURN r.__relation_type__ AS type, count(*) AS c\`) | limit ${ENTITY_TOPO_LIMIT}`
+}
+
+export function missingEntityTopoScope(nodes: EntityTopoNode[], filters: EntityTopoFilters): EntityTopoScope | null {
+  const presentDomains = new Set(nodes.map((node) => node.endpoint.domain))
+  const presentClusters = new Set(nodes.map((node) => node.endpoint.cluster))
+  const domains = filters.domains.filter((domain) => domain && !presentDomains.has(domain))
+  const entityTypes: string[] = []
+  for (const cluster of filters.types) {
+    if (!cluster || presentClusters.has(cluster)) continue
+    const separator = cluster.indexOf('@')
+    if (separator <= 0) continue
+    const entityType = cluster.slice(separator + 1)
+    if (entityType) entityTypes.push(entityType)
+  }
+  if (domains.length === 0 && entityTypes.length === 0) return null
+  return { domains, entityTypes }
+}
+
+export function entityTopoScopedQuery(scope: EntityTopoScope, limit = ENTITY_TOPO_LIMIT): { query: string; parameters: Record<string, string> } | null {
+  const domains = uniqueValues(scope.domains.filter((domain) => domainNamePattern.test(domain)))
+  const entityTypes = uniqueValues(scope.entityTypes.filter((entityType) => entityTypeNamePattern.test(entityType)))
+  if (domains.length === 0 && entityTypes.length === 0) return null
+
+  const parameters: Record<string, string> = {}
+  const clauses: string[] = []
+  if (domains.length === 1) {
+    parameters.domain = domains[0]
+    clauses.push('(src.__domain__ = $domain OR dest.__domain__ = $domain)')
+  } else if (domains.length > 1) {
+    const parts = domains.map((domain, index) => {
+      const key = `domain${index}`
+      parameters[key] = domain
+      return `src.__domain__ = $${key} OR dest.__domain__ = $${key}`
+    })
+    clauses.push(`(${parts.join(' OR ')})`)
+  }
+  if (entityTypes.length === 1) {
+    parameters.type = entityTypes[0]
+    clauses.push('(src.__entity_type__ = $type OR dest.__entity_type__ = $type)')
+  } else if (entityTypes.length > 1) {
+    const parts = entityTypes.map((entityType, index) => {
+      const key = `type${index}`
+      parameters[key] = entityType
+      return `src.__entity_type__ = $${key} OR dest.__entity_type__ = $${key}`
+    })
+    clauses.push(`(${parts.join(' OR ')})`)
+  }
+
+  const bounded = boundedTopoLimit(limit)
+  const cypher = `MATCH (src)-[r]->(dest) WHERE ${clauses.join(' AND ')} RETURN properties(src) AS src, properties(r) AS relation, properties(dest) AS dest LIMIT ${bounded}`
+  return {
+    query: `.topo | graph-call cypher(\`${cypher}\`) | limit ${bounded}`,
+    parameters,
+  }
+}
+
+export function catalogFromCountRows(
+  domainRows: Array<Record<string, unknown>>,
+  relationRows: Array<Record<string, unknown>>,
+): EntityTopoCatalog {
+  const domains = new Map<string, number>()
+  const types = new Map<string, { domain: string; entityType: string; count: number }>()
+  for (const row of domainRows) {
+    const domain = stringValue(row.domain).trim()
+    const entityType = stringValue(row.type).trim()
+    const count = countValue(row.c)
+    if (!domain || !entityType || count <= 0) continue
+    domains.set(domain, (domains.get(domain) || 0) + count)
+    const key = `${domain}@${entityType}`
+    const existing = types.get(key)
+    types.set(key, { domain, entityType, count: (existing?.count || 0) + count })
+  }
+
+  const relations = new Map<string, number>()
+  for (const row of relationRows) {
+    const type = stringValue(row.type).trim()
+    const count = countValue(row.c)
+    if (!type || count <= 0) continue
+    relations.set(type, (relations.get(type) || 0) + count)
+  }
+
+  const domainList = [...domains.entries()]
+    .map(([domain, count]) => ({ domain, count }))
+    .sort((left, right) => right.count - left.count || left.domain.localeCompare(right.domain))
+  const typeList = [...types.values()]
+    .sort((left, right) => right.count - left.count || left.entityType.localeCompare(right.entityType) || left.domain.localeCompare(right.domain))
+  const relationList = [...relations.entries()]
+    .map(([type, count]) => ({ type, count }))
+    .sort((left, right) => right.count - left.count || left.type.localeCompare(right.type))
+
+  return {
+    domains: domainList,
+    types: typeList,
+    relations: relationList,
+    entityCount: domainList.reduce((sum, item) => sum + item.count, 0),
+    relationCount: relationList.reduce((sum, item) => sum + item.count, 0),
+  }
+}
+
+export function applyEntityTopoCatalog(
+  data: EntityTopoData,
+  catalog: EntityTopoCatalog,
+  umodelElements: UModelElement[],
+): EntityTopoData {
+  if (catalog.domains.length === 0 && catalog.types.length === 0 && catalog.relations.length === 0) return data
+  const umodelIndex = createUModelEntityIndex(umodelElements)
+  const existing = new Map(data.clusters.map((cluster) => [cluster.cluster, cluster]))
+  const clusters = catalog.types
+    .map((type) => catalogCluster(type, existing.get(`${type.domain}@${type.entityType}`), umodelIndex))
+    .sort((left, right) => right.count - left.count || left.displayName.localeCompare(right.displayName))
+  return {
+    ...data,
+    domains: catalog.domains,
+    clusters,
+    relationTypes: catalog.relations,
+    catalog,
+  }
+}
+
+function catalogCluster(
+  type: { domain: string; entityType: string; count: number },
+  existing: EntityTopoClusterMeta | undefined,
+  umodelIndex: Map<string, { displayName: string }>,
+): EntityTopoClusterMeta {
+  const cluster = `${type.domain}@${type.entityType}`
+  if (existing) return { ...existing, count: type.count }
+  const meta = umodelIndex.get(cluster) || umodelIndex.get(`${type.domain}/${type.entityType}`) || umodelIndex.get(type.entityType)
+  const displayName = meta?.displayName || type.entityType
+  const visual = visualForCluster(cluster, displayName)
+  return {
+    cluster,
+    domain: type.domain,
+    entityType: type.entityType,
+    displayName,
+    count: type.count,
+    visual: {
+      ...visual,
+      label: displayName,
+      abbrev: abbreviate(displayName, type.domain),
+    },
+  }
+}
+
+function boundedTopoLimit(limit: number) {
+  if (!Number.isInteger(limit) || limit < 1) return ENTITY_TOPO_LIMIT
+  return Math.min(limit, ENTITY_TOPO_LIMIT)
+}
+
+function uniqueValues(values: string[]) {
+  return [...new Set(values)]
+}
+
+function countValue(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value)
+  return 0
 }
 
 export function filterEntityTopoData(data: EntityTopoData, filters: EntityTopoFilters): EntityTopoData {
