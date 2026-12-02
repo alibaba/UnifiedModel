@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { QueryResult, UModelElement } from '../../api/types'
+import type { UModelElement } from '../../api/types'
 import { UModelApi } from '../../api/client'
 import { Button, EmptyState } from '../../design/components'
 import { useI18n } from '../../i18n'
@@ -38,13 +38,21 @@ import {
   DEFAULT_ENTITY_TOPO_FILTERS,
   ENTITY_PROPERTY_LIMIT,
   ENTITY_TOPO_LIMIT,
+  applyEntityTopoCatalog,
   buildEntityTopoData,
+  catalogFromCountRows,
   endpointLabel,
+  entityTopoCanvasQuery,
+  entityTopoDomainCountQuery,
+  entityTopoRelationCountQuery,
+  entityTopoScopedQuery,
   filterEntityTopoData,
   formatTopoValue,
   getAttributeFilterKey,
   hasEntityTopoFilters,
+  missingEntityTopoScope,
   toggleFilterValue,
+  type EntityTopoCatalog,
   type EntityTopoClusterMeta,
   type EntityTopoData,
   type EntityTopoDisplaySettings,
@@ -81,10 +89,14 @@ export function EntityTopoPage({
   const defaultRange = useMemo(() => createDefaultTimeRange(), [])
   const [timeRangeDraft, setTimeRangeDraft] = useState(defaultRange)
   const [queryTimeRange, setQueryTimeRange] = useState(defaultRange)
-  const [data, setData] = useState<EntityTopoData>(emptyTopoData)
+  const [baseData, setBaseData] = useState<EntityTopoData>(emptyTopoData)
+  const [scopedData, setScopedData] = useState<EntityTopoData | null>(null)
+  const [modelElements, setModelElements] = useState<UModelElement[]>([])
   const [loading, setLoading] = useState(false)
+  const [scopeLoading, setScopeLoading] = useState(false)
   const [sampleImporting, setSampleImporting] = useState(false)
   const [error, setError] = useState('')
+  const [scopeError, setScopeError] = useState('')
   const [filters, setFilters] = useState<EntityTopoFilters>(DEFAULT_ENTITY_TOPO_FILTERS)
   const [displaySettings, setDisplaySettings] = useState<EntityTopoDisplaySettings>(DEFAULT_ENTITY_TOPO_DISPLAY_SETTINGS)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('summary')
@@ -103,15 +115,21 @@ export function EntityTopoPage({
         to: toIsoOrUndefined(range.to),
       }
       const umodelPromise = api.listUModel(workspaceId, 100).catch(() => null)
-      const { topoResult, entityRows } = await loadEntityTopoData(api, workspaceId, timeRange)
+      const { topoResult, entityRows, catalog } = await loadEntityTopoData(api, workspaceId, timeRange)
       const umodelResult = await umodelPromise
       const umodelElements = (umodelResult?.rows || []).map(rowToElement).filter((element) => element.kind && element.domain && element.name)
-      const nextData = buildEntityTopoData(topoResult, umodelElements, entityRows)
-      setData(nextData)
+      let nextData = buildEntityTopoData(topoResult, umodelElements, entityRows)
+      if (catalog) nextData = applyEntityTopoCatalog(nextData, catalog, umodelElements)
+      setModelElements(umodelElements)
+      setBaseData(nextData)
+      setScopedData(null)
+      setScopeError('')
       setSelected((current) => resolveSelection(current, nextData))
     } catch (nextError) {
       setError(formatError(nextError))
-      setData(emptyTopoData)
+      setBaseData(emptyTopoData)
+      setScopedData(null)
+      setModelElements([])
       setSelected(null)
     } finally {
       setLoading(false)
@@ -121,6 +139,58 @@ export function EntityTopoPage({
   useEffect(() => {
     void load(queryTimeRange)
   }, [load, queryTimeRange, refreshToken])
+
+  const scope = useMemo(
+    () => missingEntityTopoScope(baseData.nodes, filters),
+    [baseData.nodes, filters.domains, filters.types],
+  )
+  const data = scopedData ?? baseData
+  const busy = loading || scopeLoading
+  const visibleError = error || scopeError
+
+  useEffect(() => {
+    if (!scope) {
+      setScopedData(null)
+      setScopeLoading(false)
+      setScopeError('')
+      return
+    }
+    const request = entityTopoScopedQuery(scope)
+    if (!request) {
+      setScopedData(null)
+      setScopeLoading(false)
+      setScopeError('')
+      return
+    }
+    let cancelled = false
+    setScopeLoading(true)
+    setScopeError('')
+    const timeRange = {
+      from: toIsoOrUndefined(queryTimeRange.from),
+      to: toIsoOrUndefined(queryTimeRange.to),
+    }
+    api.query(workspaceId, {
+      query: request.query,
+      parameters: request.parameters,
+      limit: ENTITY_TOPO_LIMIT,
+      time_range: timeRange,
+    }).then((result) => {
+      if (cancelled) return
+      let nextData = buildEntityTopoData(result, modelElements, [])
+      if (baseData.catalog) nextData = applyEntityTopoCatalog(nextData, baseData.catalog, modelElements)
+      setScopedData(nextData)
+      setSelected((current) => resolveSelection(current, nextData))
+    }).catch((nextError) => {
+      if (cancelled) return
+      setScopeError(formatError(nextError))
+      setScopedData(null)
+    }).finally(() => {
+      if (!cancelled) setScopeLoading(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [api, baseData.catalog, modelElements, queryTimeRange.from, queryTimeRange.to, scope, workspaceId])
 
   const importSample = useCallback(async () => {
     setSampleImporting(true)
@@ -286,14 +356,14 @@ export function EntityTopoPage({
 
         <div className="eto-content-area">
           <main className="eto-canvas-panel">
-            {loading && data.nodes.length === 0 && <div className="eto-loading"><Activity size={16} /> {t('entityTopoExplorer.loading.topology')}</div>}
-            {loading && data.nodes.length > 0 && <div className="eto-floating-badge">{t('entityTopoExplorer.loading.refreshing')}</div>}
-            {!loading && error && (
+            {busy && data.nodes.length === 0 && <div className="eto-loading"><Activity size={16} /> {t('entityTopoExplorer.loading.topology')}</div>}
+            {busy && data.nodes.length > 0 && <div className="eto-floating-badge">{t('entityTopoExplorer.loading.refreshing')}</div>}
+            {!busy && visibleError && (
               <div className="eto-empty-wrap">
-                <EmptyState title={t('entityTopoExplorer.empty.queryFailed')} detail={error} action={<Button onClick={() => void load(queryTimeRange)}><RefreshCcw size={15} />{t('entityTopoExplorer.action.retry')}</Button>} />
+                <EmptyState title={t('entityTopoExplorer.empty.queryFailed')} detail={visibleError} action={<Button onClick={() => void load(queryTimeRange)}><RefreshCcw size={15} />{t('entityTopoExplorer.action.retry')}</Button>} />
               </div>
             )}
-            {!loading && !error && data.nodes.length === 0 && (
+            {!busy && !visibleError && data.nodes.length === 0 && (
               <div className="eto-empty-wrap">
                 <EmptyState
                   title={t('entityTopoExplorer.empty.noData.title')}
@@ -307,7 +377,7 @@ export function EntityTopoPage({
                 />
               </div>
             )}
-            {!loading && !error && data.nodes.length > 0 && filteredData.nodes.length === 0 && (
+            {!busy && !visibleError && data.nodes.length > 0 && filteredData.nodes.length === 0 && (
               <div className="eto-empty-wrap">
                 <EmptyState
                   title={t('entityTopoExplorer.empty.noMatching.title')}
@@ -373,8 +443,8 @@ function SummarySidebar({
   return (
     <div className="eto-sidebar-body">
       <div className="eto-stats-grid">
-        <StatCard label={t('entityTopoExplorer.stat.entities')} value={data.nodes.length} filtered={filteredData.nodes.length} />
-        <StatCard label={t('entityTopoExplorer.stat.relations')} value={data.edges.length} filtered={filteredData.edges.length} />
+        <StatCard label={t('entityTopoExplorer.stat.entities')} value={data.catalog?.entityCount ?? data.nodes.length} filtered={filteredData.nodes.length} />
+        <StatCard label={t('entityTopoExplorer.stat.relations')} value={data.catalog?.relationCount ?? data.edges.length} filtered={filteredData.edges.length} />
       </div>
 
       <SidebarSection title={t('entityTopoExplorer.sidebar.domains')}>
@@ -1081,13 +1151,29 @@ type QueryTimeRange = {
 }
 
 async function loadEntityTopoData(api: UModelApi, workspaceId: string, timeRange: QueryTimeRange) {
+  const canvasRequest = {
+    query: entityTopoCanvasQuery(ENTITY_TOPO_LIMIT),
+    limit: ENTITY_TOPO_LIMIT,
+    time_range: timeRange,
+  }
   try {
-    const topoResult = await api.query(workspaceId, {
-      query: entityTopoCypherQuery(ENTITY_TOPO_LIMIT),
-      limit: ENTITY_TOPO_LIMIT,
-      time_range: timeRange,
-    })
-    return { topoResult, entityRows: [] }
+    const [topoResult, domainResult, relationResult] = await Promise.all([
+      api.query(workspaceId, canvasRequest),
+      api.query(workspaceId, {
+        query: entityTopoDomainCountQuery(),
+        limit: ENTITY_TOPO_LIMIT,
+        time_range: timeRange,
+      }).catch(() => null),
+      api.query(workspaceId, {
+        query: entityTopoRelationCountQuery(),
+        limit: ENTITY_TOPO_LIMIT,
+        time_range: timeRange,
+      }).catch(() => null),
+    ])
+    const catalog = domainResult && relationResult
+      ? catalogFromCountRows(domainResult.rows, relationResult.rows)
+      : null
+    return { topoResult, entityRows: [] as Array<Record<string, unknown>>, catalog }
   } catch {
     const [topoResult, entityResult] = await Promise.all([
       api.query(workspaceId, {
@@ -1101,12 +1187,8 @@ async function loadEntityTopoData(api: UModelApi, workspaceId: string, timeRange
         time_range: timeRange,
       }).catch(() => null),
     ])
-    return { topoResult, entityRows: entityResult?.rows || [] }
+    return { topoResult, entityRows: entityResult?.rows || [], catalog: null as EntityTopoCatalog | null }
   }
-}
-
-function entityTopoCypherQuery(limit: number) {
-  return `.topo | graph-call cypher(\`MATCH (src)-[r]->(dest) RETURN properties(src) AS src, properties(r) AS relation, properties(dest) AS dest LIMIT ${limit}\`) | limit ${limit}`
 }
 
 function toDateTimeLocal(date: Date) {
