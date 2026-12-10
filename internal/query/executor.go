@@ -1299,7 +1299,7 @@ func defaultMetricQueryMode(metrics []map[string]any) string {
 func prometheusQueryMatchers(storage model.UModelElement, dataLinkMapping, storageLinkMapping map[string]any, entityIDs []string, entityQuery, dataFilter, methodQuery string, entityData *model.EntityData) ([]prometheusLabelMatcher, []string) {
 	matchers := []prometheusLabelMatcher{}
 	rawFilters := []string{}
-	if idField := mappedStorageField(dataLinkMapping, storageLinkMapping, "id"); idField != "" && len(entityIDs) > 0 {
+	if idField := mappedStorageFieldForEntityData(dataLinkMapping, storageLinkMapping, "id"); idField != "" && len(entityIDs) > 0 {
 		matchers = append(matchers, prometheusValuesMatcher(idField, entityIDs, false))
 	}
 	matchers = append(matchers, entityDataPrometheusMatchers(entityData, dataLinkMapping, storageLinkMapping)...)
@@ -1537,7 +1537,7 @@ func elasticsearchLogQuery(logSet model.UModelElement, storage model.UModelEleme
 	filters := []map[string]any{}
 	entityMapper := entityToStorageFieldMapper(dataLinkMapping, storageLinkMapping)
 	storageMapper := storageFieldMapper()
-	idField := mappedStorageField(dataLinkMapping, storageLinkMapping, "id")
+	idField := mappedStorageFieldForEntityData(dataLinkMapping, storageLinkMapping, "id")
 	if idField != "" && len(entityIDs) > 0 {
 		if len(entityIDs) == 1 {
 			filters = append(filters, map[string]any{"term": map[string]any{idField: entityIDs[0]}})
