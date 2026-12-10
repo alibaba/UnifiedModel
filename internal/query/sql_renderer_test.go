@@ -20,7 +20,8 @@ func constraintByField(cs []Constraint, field string) (Constraint, bool) {
 
 // TestResolveConstraints checks that entity ids and filter sources resolve into
 // the normalized IR. With nil mappings, storage field names are the identity of
-// the entity/dataset field names.
+// the entity/dataset field names, except for the entity id: an unmapped "id"
+// must not produce a constraint, because the storage has no such field.
 func TestResolveConstraints(t *testing.T) {
 	req := planrender.Request{
 		Storage:     model.UModelElement{Kind: "clickhouse", Spec: map[string]any{"search_filter": "tenant = acme"}},
@@ -32,8 +33,8 @@ func TestResolveConstraints(t *testing.T) {
 	if len(raw) != 0 {
 		t.Fatalf("expected no unsupported filters, got %v", raw)
 	}
-	if c, ok := constraintByField(cs, "id"); !ok || c.Op != "in" || strings.Join(c.Values, ",") != "id1,id2" {
-		t.Errorf("id constraint wrong: %+v (ok=%v)", c, ok)
+	if _, ok := constraintByField(cs, "id"); ok {
+		t.Errorf("unmapped id must not produce a constraint, got %+v", cs)
 	}
 	if c, ok := constraintByField(cs, "tenant"); !ok || c.Op != "eq" || c.Values[0] != "acme" {
 		t.Errorf("search_filter constraint wrong: %+v (ok=%v)", c, ok)
@@ -43,6 +44,22 @@ func TestResolveConstraints(t *testing.T) {
 	}
 	if c, ok := constraintByField(cs, "region"); !ok || c.Op != "in" || strings.Join(c.Values, ",") != "cn,us" {
 		t.Errorf("entity_query constraint wrong: %+v (ok=%v)", c, ok)
+	}
+}
+
+func TestResolveConstraintsMappedID(t *testing.T) {
+	req := planrender.Request{
+		Storage:            model.UModelElement{Kind: "clickhouse", Spec: map[string]any{}},
+		DataLinkMapping:    map[string]any{"id": "instance_id"},
+		StorageLinkMapping: map[string]any{"instance_id": "instance"},
+		EntityIDs:          []string{"id1", "id2"},
+	}
+	cs, raw := ResolveConstraints(req)
+	if len(raw) != 0 {
+		t.Fatalf("expected no unsupported filters, got %v", raw)
+	}
+	if c, ok := constraintByField(cs, "instance"); !ok || c.Op != "in" || strings.Join(c.Values, ",") != "id1,id2" {
+		t.Errorf("mapped id constraint wrong: %+v (ok=%v)", c, ok)
 	}
 }
 
@@ -135,10 +152,10 @@ func TestSQLTableRendererGetMetrics(t *testing.T) {
 	}
 	sql, _ := queries[0]["sql"].(string)
 	// Identifiers are backtick-quoted; values stay single-quoted.
+	// The data link maps no "id" field, so no id filter is emitted.
 	for _, want := range []string{
 		"SELECT `timestamp` AS timestamp, `val` AS value",
 		"FROM `metrics`",
-		"`id` = 'id1'",
 		"`name` = 'request_latency'",
 		"`timestamp` BETWEEN {from} AND {to}",
 		"ORDER BY `timestamp`",
@@ -146,6 +163,9 @@ func TestSQLTableRendererGetMetrics(t *testing.T) {
 		if !strings.Contains(sql, want) {
 			t.Errorf("SQL missing %q:\n%s", want, sql)
 		}
+	}
+	if strings.Contains(sql, "`id`") {
+		t.Errorf("SQL must not filter on unmapped id:\n%s", sql)
 	}
 	if strings.Contains(sql, "GROUP BY") {
 		t.Errorf("unaggregated metric should not group rows:\n%s", sql)
