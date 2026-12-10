@@ -29,7 +29,7 @@ func ResolveConstraints(req planrender.Request) ([]Constraint, []string) {
 	constraints := []Constraint{}
 	raw := []string{}
 
-	if idField := mappedStorageField(req.DataLinkMapping, req.StorageLinkMapping, "id"); idField != "" && len(req.EntityIDs) > 0 {
+	if idField := mappedStorageFieldForEntityID(req.DataLinkMapping, req.StorageLinkMapping); idField != "" && len(req.EntityIDs) > 0 {
 		constraints = append(constraints, Constraint{Field: idField, Op: "in", Values: req.EntityIDs})
 	}
 
