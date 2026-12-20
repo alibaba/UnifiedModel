@@ -146,6 +146,13 @@ go run ./cmd/umctl --addr http://localhost:8080 agent tool demo query_spl_exampl
 
 如果需要保留 SPL 中的空白，建议把 SPL 作为一个带引号的参数传入。如果拆成多个 shell 参数，`umctl` 会用单个空格把它们拼接起来。
 
+在 Bash 中，用单引号包住 SPL 以保留 Cypher 的反引号。快速入门图中有八条有向 `exec` 关系，没有自环。无向查询会对每条自环的两个端点各计数一次。
+
+```bash
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (a)-[r:exec]->(b) RETURN count(r) AS executions`)'
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]-(n) RETURN count(r) AS undirected_matches`)'
+```
+
 参考：[Query Service 指南](../guides/query-service.md)。
 
 ## Agent

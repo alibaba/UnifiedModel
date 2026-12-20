@@ -99,6 +99,15 @@ go run ./cmd/umctl --addr http://localhost:8080 query run demo ".topo | graph-ca
 
 调用方如果希望显式表达属性 map 返回形态，可以使用 `properties(src)`、`properties(r)` 和 `properties(dest)`。
 
+自环是起点和终点为同一节点的关系。对于每个已绑定的节点，有向模式 `(n)-[r]->(n)` 或 `(n)<-[r]-(n)` 都会将每条自环匹配一次。无向模式 `(n)-[r]-(n)` 从两个端点各匹配一次，共两次。一条路径可以重复经过同一节点，但不能重复使用同一条关系。
+
+快速入门图中这两项计数都为零。`OPTIONAL MATCH` 会保留没有自环的节点，`count(r)` 会跳过空值。
+
+```bash
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]->(n) RETURN count(r) AS directed_loops`)'
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]-(n) RETURN count(r) AS undirected_matches`)'
+```
+
 ## 常用管道操作
 
 - `with(...)`：source-specific 过滤。
