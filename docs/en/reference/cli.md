@@ -145,6 +145,13 @@ go run ./cmd/umctl --addr http://localhost:8080 agent tool demo query_spl_exampl
 
 Pass SPL as one quoted argument when preserving whitespace matters. If SPL is passed as multiple shell arguments, `umctl` joins them with a single space.
 
+Use single quotes around the SPL to preserve Cypher backticks in Bash. The quickstart graph has eight directed `exec` relationships and no self-loops. The undirected query counts both endpoint matches of each self-loop.
+
+```bash
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (a)-[r:exec]->(b) RETURN count(r) AS executions`)'
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]-(n) RETURN count(r) AS undirected_matches`)'
+```
+
 Reference: [Query Service Guide](../guides/query-service.md).
 
 ## Agent

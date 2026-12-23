@@ -104,6 +104,15 @@ go run ./cmd/umctl --addr http://localhost:8080 query run demo ".topo | graph-ca
 
 Use `properties(src)`, `properties(r)`, and `properties(dest)` when callers want to make the property-map shape explicit.
 
+A self-loop connects a node to itself. For each bound node, either directed pattern `(n)-[r]->(n)` or `(n)<-[r]-(n)` matches each self-loop once. The undirected pattern `(n)-[r]-(n)` matches it twice, once from each endpoint. A path can revisit a node but cannot reuse the same relationship.
+
+Both counts are zero in the quickstart graph. `OPTIONAL MATCH` keeps nodes without loops and `count(r)` skips null relationships.
+
+```bash
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]->(n) RETURN count(r) AS directed_loops`)'
+go run ./cmd/umctl --addr http://localhost:8080 query run demo '.topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]-(n) RETURN count(r) AS undirected_matches`)'
+```
+
 ## Common Pipe Operations
 
 The local query layer supports the operations used by tests, examples, and the Web UI:

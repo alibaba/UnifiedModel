@@ -59,6 +59,8 @@ var queryExamplesCmd = &cobra.Command{
 			{"description": "List available entity-call methods", "query": ".entity_set with(domain='devops', name='devops.service') | entity-call __list_method__()"},
 			{"description": "List data sets for an entity set", "query": ".entity_set with(domain='devops', name='devops.service') | entity-call list_data_set(['metric_set', 'log_set', 'event_set'], true)"},
 			{"description": "Get logs for a specific entity", "query": ".entity_set with(domain='devops', name='devops.service', ids=['10000000000000000000000000000101']) | entity-call get_logs('devops', 'devops.log.service', query='level = \"ERROR\"')"},
+			{"description": "Count directed self-loops", "query": ".topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]->(n) RETURN count(r) AS directed_loops`)"},
+			{"description": "Count both endpoint matches of each undirected self-loop", "query": ".topo | graph-call cypher(`MATCH (n) OPTIONAL MATCH (n)-[r]-(n) RETURN count(r) AS undirected_matches`)"},
 			{"description": "Search entities by keyword", "query": ".entity with(domain='devops', name='devops.service', query='checkout') | limit 1000"},
 			{"description": "Get direct topology relations", "query": ".topo | graph-call getDirectRelations([(:'devops@devops.service' {__entity_id__: '10000000000000000000000000000101'})]) | limit 1000"},
 		}

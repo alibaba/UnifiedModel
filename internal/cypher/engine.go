@@ -51,7 +51,13 @@ type Options struct {
 type graphIndex struct {
 	nodes     map[string]Node
 	edges     []Edge
-	adjacency map[string][]Edge
+	adjacency map[string][]edgeIncidence
+}
+
+// A self-loop has both incidences at the same node. An arrow selects just one.
+type edgeIncidence struct {
+	index    int
+	incoming bool
 }
 
 type clause struct {
@@ -151,7 +157,7 @@ func newGraphIndex(graph Graph) graphIndex {
 	idx := graphIndex{
 		nodes:     map[string]Node{},
 		edges:     append([]Edge(nil), graph.Edges...),
-		adjacency: map[string][]Edge{},
+		adjacency: map[string][]edgeIncidence{},
 	}
 	for key, node := range graph.Nodes {
 		if node.ID == "" {
@@ -163,10 +169,11 @@ func newGraphIndex(graph Graph) graphIndex {
 	sort.SliceStable(idx.edges, func(i, j int) bool {
 		return idx.edges[i].ID < idx.edges[j].ID
 	})
-	for _, edge := range idx.edges {
+	for i := range idx.edges {
+		edge := &idx.edges[i]
 		edge.Properties = cloneMap(edge.Properties)
-		idx.adjacency[edge.From] = append(idx.adjacency[edge.From], edge)
-		idx.adjacency[edge.To] = append(idx.adjacency[edge.To], edge)
+		idx.adjacency[edge.From] = append(idx.adjacency[edge.From], edgeIncidence{index: i})
+		idx.adjacency[edge.To] = append(idx.adjacency[edge.To], edgeIncidence{index: i, incoming: true})
 	}
 	return idx
 }
@@ -765,16 +772,20 @@ func findRelPaths(graph graphIndex, start Node, pattern relPattern, used map[str
 		if depth == pattern.max {
 			return
 		}
-		for _, edge := range graph.adjacency[node.ID] {
+		for _, step := range graph.adjacency[node.ID] {
+			if (step.incoming && pattern.dir == "out") || (!step.incoming && pattern.dir == "in") {
+				continue
+			}
+			edge := graph.edges[step.index]
 			if _, ok := usedEdges[edge.ID]; ok {
 				continue
 			}
 			if len(pattern.types) > 0 && !containsString(pattern.types, edge.Type) {
 				continue
 			}
-			nextID, ok := nextNodeID(node.ID, edge, pattern.dir)
-			if !ok {
-				continue
+			nextID := edge.To
+			if step.incoming {
+				nextID = edge.From
 			}
 			next, ok := graph.nodes[nextID]
 			if !ok {
@@ -793,27 +804,6 @@ func findRelPaths(graph graphIndex, start Node, pattern relPattern, used map[str
 		return paths[i].nodes[len(paths[i].nodes)-1].ID < paths[j].nodes[len(paths[j].nodes)-1].ID
 	})
 	return paths
-}
-
-func nextNodeID(current string, edge Edge, direction string) (string, bool) {
-	switch direction {
-	case "out":
-		if edge.From == current {
-			return edge.To, true
-		}
-	case "in":
-		if edge.To == current {
-			return edge.From, true
-		}
-	default:
-		if edge.From == current {
-			return edge.To, true
-		}
-		if edge.To == current {
-			return edge.From, true
-		}
-	}
-	return "", false
 }
 
 func candidateNodes(base row, graph graphIndex, pattern nodePattern) []Node {
