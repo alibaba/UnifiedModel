@@ -132,6 +132,12 @@ Gremlin Server（使用 [GREMLIN_* 环境变量](../graphstore-providers.md#grem
 go run ./cmd/umodel-server --addr :8080 --data data --graphstore gremlin
 ```
 
+HydraDB（使用 [HYDRADB_* 环境变量](../graphstore-providers.md#hydradb)配置连接）：
+
+```bash
+go run ./cmd/umodel-server --addr :8080 --data data --graphstore hydradb
+```
+
 ## 验证仓库
 
 ```bash

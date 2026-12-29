@@ -55,6 +55,14 @@ go run ./cmd/umodel-mcp --data data --graphstore gremlin
 
 每个图数据库只允许一个写入 provider 实例。独立 REST 服务承担写入时，MCP 应保持写工具关闭，不使用 MCP `--quickstart`。要求与限制：[Gremlin provider](../graphstore-providers.md#gremlin)。
 
+使用 HydraDB 持久化时，先配置 `HYDRADB_URI`、`HYDRADB_USERNAME`、`HYDRADB_PASSWORD`、`HYDRADB_DATABASE`，再运行：
+
+```bash
+go run ./cmd/umodel-mcp --data data --graphstore hydradb
+```
+
+每个图只允许一个写入 provider 实例。要求与限制：[HydraDB provider](../graphstore-providers.md#hydradb)。
+
 相同命令支持 `NEO4J_DIALECT=opencypher`，配合 `NEO4J_DATABASE=''` 和 Bolt 直连地址。兼容模式下每个数据库只允许一个可写 provider 实例。REST 服务承担写入时，独立 MCP 进程应保持写工具关闭，也不要使用会导入数据的 MCP `--quickstart`。详见 [openCypher 兼容模式](../graphstore-providers.md#opencypher-兼容模式)。
 
 ## Methods

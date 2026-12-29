@@ -16,6 +16,7 @@ UModel 通过 `GraphStore` 接口保存和查询 UModel elements、CMS 2.0 实�
 | `local.ladybug` | Ladybug 数据库文件 | Ladybug-backed 环境，需要 `-tags ladybug` 和本地 Ladybug runtime。 |
 | `neo4j` | 远程 Neo4j 数据库 | 通过 Bolt 持久化节点和拓扑边，受控只读 Cypher 使用共享 Go 引擎，无需 build tag 或本地原生运行库。 |
 | `gremlin` | 远程 TinkerPop 图数据库 | 通过 Gremlin Server 的 WebSocket 持久化顶点和拓扑边，查询使用共享 Go 引擎，无需 build tag 或本地原生运行库。 |
+| `hydradb` | 远程 HydraDB 图数据库 | 通过 Bolt 持久化节点和拓扑边，节点使用调用方提供的整数 id，查询使用共享 Go 引擎，无需 build tag 或本地原生运行库。 |
 
 ## `gremlin`
 
@@ -73,6 +74,55 @@ UMODEL_CONTAINER_RUNTIME=podman make test-gremlin-matrix
 脚本生成临时 TLS 证书和凭据图，验证错误凭据、不可信证书、超大批次、服务端异常后的回滚、服务断连及数据库重启后的搜索恢复，仅清理自身容器和临时文件。CI 在官方 Gremlin Server 3.7.3 镜像上运行此矩阵。事务回滚使用 TinkerTransactionGraph 验证，非事务的 TinkerGraph 仍有上述限制。协议详情：[Apache TinkerPop provider protocol](https://tinkerpop.apache.org/docs/3.7.3/dev/provider/)。
 
 此前的合约和应用重启测试也已在独立 Gremlin Server 3.8.1 + TinkerGraph 上通过，使用的是 ArcadeDB 26.9.1 镜像中捆绑的 TinkerPop 库。托管服务及其他图后端仍需各自验证兼容性。
+
+## `hydradb`
+
+`umodel-server` 和 `umodel-mcp` 均支持 `--graphstore hydradb`。Provider 使用官方 Neo4j Go driver v5 通过 Bolt 连接，保留 Go 1.22 构建基线，查询在共享 Go 引擎中执行。HydraDB 节点 id 必须由调用方提供且为非负整数，因此 provider 会把工作区、模型元素、实体和关系映射为确定性 id，并保存原始工作区和 key。现有 Neo4j 模式无法连接 HydraDB：它们使用托管事务、字符串工作区 id，以及按工作区和 key 属性执行的 `MERGE`。
+
+```bash
+export HYDRADB_URI=bolt://localhost:7687
+export HYDRADB_USERNAME=hydradb
+export HYDRADB_PASSWORD=local-development-token-32-bytes
+export HYDRADB_DATABASE=default
+go run ./cmd/umodel-server --addr :8080 --data data --graphstore hydradb
+```
+
+| 环境变量 | `ProviderConfig.Options` 键 | 默认值 |
+|---|---|---|
+| `HYDRADB_URI` | `uri` | `bolt://localhost:7687` |
+| `HYDRADB_USERNAME` | `username` | `hydradb` |
+| `HYDRADB_PASSWORD` | `password` | 必填 |
+| `HYDRADB_DATABASE` | `database` | `default`（HydraDB graph id） |
+| `HYDRADB_TIMEOUT` | `timeout` | `10s` |
+
+代码中的 options 优先于环境变量。URI 不得包含凭据。Bolt 认证使用任意用户名，密码为 HydraDB bearer token。连接或认证失败时启动会报错退出。Provider 不会创建索引或约束。
+
+每条语句单独提交。多语句写入失败时可能留下部分结果；重试会覆盖相同 id。每个图只允许一个写入 provider 实例。关系写入会在端点实体尚不存在时创建占位节点；之后写入实体会保留这些关系。实体读取会排除占位节点。
+
+用于测试的本地一次性 HydraDB：
+
+```bash
+mkdir -p .hydradb/store .hydradb/cache
+printf '%s\n' 'local-development-token-32-bytes' > .hydradb/auth-token
+chmod 600 .hydradb/auth-token
+
+docker run -d --name hydradb --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:7687:7687 -p 127.0.0.1:8443:8443 -p 127.0.0.1:9090:9090 \
+  -v "$PWD/.hydradb:/hydradb" \
+  -e CLOUD_PROVIDER=local -e LOCAL_PATH=/hydradb/store \
+  -e GRAPH_DATA_CACHE_DIR=/hydradb/cache \
+  -e GRAPH_NAMESPACE=default -e GRAPH_ID=default \
+  -e GRAPH_CELL_ID=cell-0 -e GRAPH_CELLS=cell-0 -e GRAPH_NODE_ID=node-0 \
+  -e GRAPH_ADVERTISED_BOLT_ADDR=127.0.0.1:7687 \
+  -e GRAPH_BOLT_NODE_ADDRESSES=node-0=127.0.0.1:7687 \
+  -e GRAPH_AUTH_TOKEN_FILE=/hydradb/auth-token -e GRAPH_ALLOW_PLAINTEXT=true \
+  -e GRAPH_USAGE_REPORT_ENABLED=false \
+  ghcr.io/hydra-db/hydradb:latest
+
+HYDRADB_PASSWORD=local-development-token-32-bytes UMODEL_TEST_HYDRADB=1 make test-hydradb
+```
+
+上述 token 仅用于本地一次性测试容器。不要提交 `.hydradb` 或真实 token。
 
 ## `neo4j`
 

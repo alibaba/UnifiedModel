@@ -22,6 +22,7 @@ When `--graphstore` is omitted, Go entrypoints use `local.ladybug`. Builds witho
 | `file.memory` | In-memory querying plus JSON file persistence under `<--data>/graphstore/file-memory/`. |
 | `local.ladybug` | Ladybug-backed provider; requires `-tags ladybug` and a local Ladybug runtime. |
 | `gremlin` | TinkerPop Gremlin Server over WebSocket; configured by `GREMLIN_*`, with shared Go query evaluation. |
+| `hydradb` | HydraDB over Bolt; configured by `HYDRADB_*`, with shared Go query evaluation. |
 
 Examples:
 

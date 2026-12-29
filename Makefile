@@ -1,5 +1,5 @@
 .PHONY: help check-env install-env setup setup-ui expand doc docs-schema docs-schema-check example-validate check-manifest public-links-check
-.PHONY: test-neo4j test-gremlin test-gremlin-matrix
+.PHONY: test-neo4j test-gremlin test-gremlin-matrix test-hydradb
 .PHONY: build build-service build-cli install-cli build-ui build-sdk-go dev quickstart dev-api dev-web deploy serve-ui status stop-all stop-dev stop-deploy test test-service test-ui test-ui-e2e test-capability test-quickstart-health test-ladybug vulncheck verify verify-go verify-python verify-java guard ci clean
 
 VENV_PYTHON := .venv/bin/python
@@ -49,6 +49,7 @@ help:
 	@echo "  serve-ui               Build UI and serve it from umodel-server in the foreground"
 	@echo "  test-ladybug           Run local.ladybug provider and E2E tests when UMODEL_TEST_LADYBUG=1"
 	@echo "  test-neo4j             Run Neo4j provider and E2E tests when UMODEL_TEST_NEO4J=1"
+	@echo "  test-hydradb           Run HydraDB provider and E2E tests when UMODEL_TEST_HYDRADB=1"
 	@echo "  test-gremlin           Run Gremlin provider and E2E tests when UMODEL_TEST_GREMLIN=1"
 	@echo "  test-gremlin-matrix    Run plain/TLS/auth/transaction/persistence tests on disposable Gremlin servers"
 	@echo "  guard                  Run architecture and public link guards"
@@ -162,6 +163,13 @@ test-neo4j:
 		echo "Skipping Neo4j integration tests; set UMODEL_TEST_NEO4J=1 and NEO4J_* to run them."; \
 	else \
 		go test -race -p 1 -count=1 -run 'Neo4j|OpenCypher' ./internal/graphstore/provider/neo4j ./tests/contract ./tests/e2e; \
+	fi
+
+test-hydradb:
+	@if [ "$$UMODEL_TEST_HYDRADB" != "1" ]; then \
+		echo "Skipping HydraDB integration tests; set UMODEL_TEST_HYDRADB=1 and HYDRADB_* to run them."; \
+	else \
+		go test -race -p 1 -count=1 -run 'HydraDB' ./internal/graphstore/provider/hydradb ./tests/contract ./tests/e2e; \
 	fi
 
 test-gremlin:

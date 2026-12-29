@@ -7,6 +7,7 @@
 .run/
 .cache/
 dist/
+.hydradb/
 data/workspaces.json
 data/instances/
 data/graphstore/
