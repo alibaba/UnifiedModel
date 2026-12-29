@@ -24,6 +24,7 @@ Active provider locations:
 | `local.ladybug` | Ladybug database files | Ladybug-backed provider with graph-match and Cypher passthrough enabled; requires building with `-tags ladybug` and a local Ladybug runtime. |
 | `neo4j` | Remote Neo4j database | Bolt-backed nodes and topology edges; controlled read-only Cypher uses the shared Go engine. No build tag or native runtime required. |
 | `gremlin` | Remote TinkerPop graph | WebSocket-backed vertices and topology edges through Gremlin Server; queries use the shared Go engine. No build tag or native runtime required. |
+| `hydradb` | Remote HydraDB graph | Bolt-backed nodes and topology edges with caller-supplied integer ids; queries use the shared Go engine. No build tag or native runtime required. |
 
 ## `gremlin`
 
@@ -81,6 +82,55 @@ UMODEL_CONTAINER_RUNTIME=podman make test-gremlin-matrix
 The runner creates disposable TLS certificates and credential graphs, verifies bad credentials/untrusted certificates, oversized batches, rollback after a server exception, server disconnection, and database restart with search recovery. It removes only its own containers and temporary files. CI runs this matrix on the official Gremlin Server 3.7.3 image. Rollback is tested on TinkerTransactionGraph; non-transactional TinkerGraph retains the limitation above. Protocol details: [Apache TinkerPop provider protocol](https://tinkerpop.apache.org/docs/3.7.3/dev/provider/).
 
 Earlier contract and application-restart tests also passed against standalone Gremlin Server 3.8.1 with TinkerGraph, using TinkerPop libraries bundled in ArcadeDB 26.9.1. Hosted services and other graph backends still require their own compatibility checks.
+
+## `hydradb`
+
+Both `umodel-server` and `umodel-mcp` accept `--graphstore hydradb`. The provider uses the official Neo4j Go driver v5 over Bolt, keeps the Go 1.22 baseline, and evaluates queries in the shared Go engine. HydraDB node ids are caller-supplied non-negative integers, so the provider maps each workspace, model element, entity, and relation to a deterministic id and stores the original workspace and key. Existing Neo4j modes cannot talk to HydraDB: they use managed transactions, string workspace ids, and `MERGE` on workspace and key properties.
+
+```bash
+export HYDRADB_URI=bolt://localhost:7687
+export HYDRADB_USERNAME=hydradb
+export HYDRADB_PASSWORD=local-development-token-32-bytes
+export HYDRADB_DATABASE=default
+go run ./cmd/umodel-server --addr :8080 --data data --graphstore hydradb
+```
+
+| Environment variable | `ProviderConfig.Options` key | Default |
+|---|---|---|
+| `HYDRADB_URI` | `uri` | `bolt://localhost:7687` |
+| `HYDRADB_USERNAME` | `username` | `hydradb` |
+| `HYDRADB_PASSWORD` | `password` | required |
+| `HYDRADB_DATABASE` | `database` | `default` (HydraDB graph id) |
+| `HYDRADB_TIMEOUT` | `timeout` | `10s` |
+
+Programmatic options override environment variables. URIs must not contain credentials. Bolt authentication uses any username and the HydraDB bearer token as the password. Startup fails if the connection or authentication check fails. The provider does not create indexes or constraints.
+
+Each statement commits on its own. A failed multi-statement write can leave a partial result; retrying overwrites the same ids. Use one writing provider instance per graph. Relation writes create placeholder endpoints when the entities do not exist yet; later entity writes keep those relations. Placeholder nodes are excluded from entity reads.
+
+Local disposable HydraDB for tests:
+
+```bash
+mkdir -p .hydradb/store .hydradb/cache
+printf '%s\n' 'local-development-token-32-bytes' > .hydradb/auth-token
+chmod 600 .hydradb/auth-token
+
+docker run -d --name hydradb --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:7687:7687 -p 127.0.0.1:8443:8443 -p 127.0.0.1:9090:9090 \
+  -v "$PWD/.hydradb:/hydradb" \
+  -e CLOUD_PROVIDER=local -e LOCAL_PATH=/hydradb/store \
+  -e GRAPH_DATA_CACHE_DIR=/hydradb/cache \
+  -e GRAPH_NAMESPACE=default -e GRAPH_ID=default \
+  -e GRAPH_CELL_ID=cell-0 -e GRAPH_CELLS=cell-0 -e GRAPH_NODE_ID=node-0 \
+  -e GRAPH_ADVERTISED_BOLT_ADDR=127.0.0.1:7687 \
+  -e GRAPH_BOLT_NODE_ADDRESSES=node-0=127.0.0.1:7687 \
+  -e GRAPH_AUTH_TOKEN_FILE=/hydradb/auth-token -e GRAPH_ALLOW_PLAINTEXT=true \
+  -e GRAPH_USAGE_REPORT_ENABLED=false \
+  ghcr.io/hydra-db/hydradb:latest
+
+HYDRADB_PASSWORD=local-development-token-32-bytes UMODEL_TEST_HYDRADB=1 make test-hydradb
+```
+
+The token above is for the disposable local container only. Do not commit `.hydradb` or a real token.
 
 ## `neo4j`
 

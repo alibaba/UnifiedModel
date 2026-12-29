@@ -132,6 +132,12 @@ Gremlin Server (configure the connection using [GREMLIN_* variables](../graphsto
 go run ./cmd/umodel-server --addr :8080 --data data --graphstore gremlin
 ```
 
+HydraDB (configure the connection using [HYDRADB_* variables](../graphstore-providers.md#hydradb)):
+
+```bash
+go run ./cmd/umodel-server --addr :8080 --data data --graphstore hydradb
+```
+
 ## Verify The Checkout
 
 ```bash

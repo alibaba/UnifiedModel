@@ -13,6 +13,7 @@ const (
 	ProviderTypeLadybug    = "local.ladybug"
 	ProviderTypeNeo4j      = "neo4j"
 	ProviderTypeGremlin    = "gremlin"
+	ProviderTypeHydraDB    = "hydradb"
 	DefaultProviderType    = ProviderTypeLadybug
 )
 

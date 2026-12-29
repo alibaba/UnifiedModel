@@ -166,6 +166,7 @@ Runtime GraphStore providers are selected with `--graphstore`.
 | `local.ladybug` | Ladybug-backed environments. Requires `-tags ladybug` and a local Ladybug runtime. |
 | `neo4j` | Bolt persistence with native Neo4j and `NEO4J_DIALECT=opencypher` compatibility modes. Configure via `NEO4J_*`; no build tag required. |
 | `gremlin` | TinkerPop Gremlin Server persistence over WebSocket. Configure via `GREMLIN_*`; no build tag required. |
+| `hydradb` | HydraDB persistence over Bolt. Configure via `HYDRADB_*`; no build tag required. |
 
 Provider details: [GraphStore Providers](docs/en/graphstore-providers.md).
 

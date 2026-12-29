@@ -16,6 +16,7 @@ import (
 	"github.com/alibaba/UnifiedModel/internal/entitystore"
 	"github.com/alibaba/UnifiedModel/internal/graphstore"
 	_ "github.com/alibaba/UnifiedModel/internal/graphstore/provider/gremlin"
+	_ "github.com/alibaba/UnifiedModel/internal/graphstore/provider/hydradb"
 	_ "github.com/alibaba/UnifiedModel/internal/graphstore/provider/ladybug"
 	_ "github.com/alibaba/UnifiedModel/internal/graphstore/provider/neo4j"
 	"github.com/alibaba/UnifiedModel/internal/query"
@@ -91,7 +92,7 @@ func NewAppWithGraphStore(dataRoot string, config graphstore.ProviderConfig, opt
 		config.Type = providerType
 	}
 	workspaceSvc := workspace.NewService(dataRoot, nil)
-	if providerType == graphstore.ProviderTypeFileMemory || providerType == graphstore.ProviderTypeLadybug || providerType == graphstore.ProviderTypeNeo4j || providerType == graphstore.ProviderTypeGremlin {
+	if providerType == graphstore.ProviderTypeFileMemory || providerType == graphstore.ProviderTypeLadybug || providerType == graphstore.ProviderTypeNeo4j || providerType == graphstore.ProviderTypeGremlin || providerType == graphstore.ProviderTypeHydraDB {
 		var err error
 		workspaceSvc, err = workspace.NewPersistentServiceForProvider(dataRoot, nil, providerType)
 		if err != nil {
@@ -123,7 +124,7 @@ func NewAppWithGraphStore(dataRoot string, config graphstore.ProviderConfig, opt
 		Search:       searchSvc,
 		AgentGateway: agentSvc,
 	}
-	if providerType == graphstore.ProviderTypeGremlin || providerType == graphstore.ProviderTypeNeo4j || providerType == graphstore.ProviderTypeFileMemory {
+	if providerType == graphstore.ProviderTypeGremlin || providerType == graphstore.ProviderTypeNeo4j || providerType == graphstore.ProviderTypeHydraDB || providerType == graphstore.ProviderTypeFileMemory {
 		if err := restoreDerivedIndexes(context.Background(), app); err != nil {
 			_ = app.Close()
 			return nil, fmt.Errorf("restore persisted search and schema indexes: %w", err)
